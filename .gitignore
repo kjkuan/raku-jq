@@ -1,0 +1,4 @@
+.precomp/
+/resources/libraries/*.so
+/resources/libraries/*.dylib
+/JQ-*

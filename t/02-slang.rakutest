@@ -1,0 +1,71 @@
+use Test;
+use Slang::JQ;
+
+my %d = users => [ { name => 'Ann', age => 40 }, { name => 'Bob', age => 20 } ];
+
+is-deeply jq { .users[] | .name }(%d).List, <Ann Bob>, 'basic';
+is-deeply jq{.users|length}(%d).List, (2,), 'no spaces';
+is jq { 1 + 1 }().head, 2, 'no input';
+is-deeply jq { {a: {b: "}"}} }().head, { a => { b => '}' } }, 'braces';
+is jq { "a\("b" + "}\(1 + 1)")c\"\\" }().head, 'ab}2c"\\', 'string interpolation';
+is jq {
+    # a comment with an unbalanced } and "
+    .users            # another one {
+    | map(.age) | add
+}(%d).head, 60, 'comments and many lines';
+is jq('.a', { :1a }).head, 1, 'the jq sub still works';
+
+subtest 'variables' => {
+    my $min = 30;
+    my $f = jq { .users[] | select(.age > $min) | .name };
+    is-deeply $f(%d).List, ('Ann',), 'Raku variable';
+    $min = 10;
+    is-deeply $f(%d).List, <Ann Bob>, 'read when called';
+    is jq { .users[0].age as $min | $min }(%d).head, 40, 'jq variables win';
+    is-deeply jq { {$min} }().head, { :10min }, 'object shorthand';
+    is jq { "min: \($min)" }().head, 'min: 10', 'in a string';
+    my $a = 1; my int $b = 2; my constant $c = 3; my $list = [4, 5];
+    is jq { [$a, $b, $c] + $list | add }().head, 15, 'several kinds';
+    is-deeply (1..3).map(-> $n { jq { $n * 2 } }).map({ .().head }).List, (2, 4, 6), 'closures';
+    sub g($p) { jq { $p + 1 }().head }
+    is g(1), 2, 'parameter';
+    is jq { $ENV | type }().head, 'object', '$ENV is left to jq';
+    my $s = 'x y'; my $u;
+    is jq { [$s, $u] | tojson }().head, '["x y",null]', 'strings and undefined values';
+    my $v = 1; my $g = jq { . + $v }; $v = 2;
+    is $g.run-json('1').head, 3, 'read when .run-json is called';
+    given 7 { is jq { $_ }().head, 7, '$_' }
+}
+
+subtest 'as a callable' => {
+    is-deeply %d<users>.map(jq { .age }).map(*.Slip).List, (40, 20), '.map';
+    is-deeply %d.&(jq { .users | length }).List, (2,), '.&()';
+    is-deeply jq { .a }.run-json('{"a":1} {"a":2}').List, (1, 2), '.run-json';
+}
+
+subtest 'positions' => {
+    sub f($x = jq { 1 }) { $x().head }
+    is f(), 1, 'parameter default';
+    is (jq { 3 })().head + jq { 4 }().head * 2, 11, 'with operators';
+    my class A { method jq { 'm' } }
+    is A.jq, 'm', 'a method named jq';
+    if $*RAKU.compiler.name eq 'rakudo' {
+        throws-like 'use Slang::JQ; sub f(jq { 1 }) { }', Exception, 'not a literal in a signature';
+    }
+    else { skip 'Raku++ accepts any call in a signature' }
+}
+
+subtest 'compile-time errors' => {
+    throws-like 'use Slang::JQ; jq { .a | foo }', Exception, message => /'foo/0 is not defined'/;
+    throws-like 'use Slang::JQ; jq { $nope }', Exception, message => /'$nope' .* 'declared'/;
+    throws-like 'use Slang::JQ; jq { .a ', Exception, message => /Unterminated/;
+}
+
+{
+    sub jq-ish { 'fine' }
+    my %h = jq => 1;
+    is jq-ish, 'fine', 'similar names are left alone';
+    is %h<jq>, 1, 'jq as a key';
+}
+
+done-testing;

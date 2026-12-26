@@ -1,0 +1,19 @@
+use Test;
+
+# Each block imports into its own scope.
+{
+    use Slang::JQ;
+    is jq('. + 1', 1).head + jq { 5 }().head, 7, 'Slang::JQ alone';
+}
+{
+    use JQ;
+    use Slang::JQ;
+    is jq('. + 1', 1).head + jq { 5 }().head, 7, 'JQ, then Slang::JQ';
+}
+{
+    use Slang::JQ;
+    use JQ;
+    is jq('. + 1', 1).head + jq { 5 }().head, 7, 'Slang::JQ, then JQ';
+}
+
+done-testing;

@@ -1,0 +1,30 @@
+{
+  "auth": "zef:kjkuan",
+  "authors": [
+    "Jack Kuan"
+  ],
+  "build-depends": [],
+  "depends": [
+    "JSON::Fast"
+  ],
+  "description": "Run jq programs on Raku data using libjq, or write them directly in Raku code.",
+  "license": "Artistic-2.0",
+  "name": "JQ",
+  "raku": "6.d",
+  "provides": {
+    "JQ": "lib/JQ.rakumod",
+    "Slang::JQ": "lib/Slang/JQ.rakumod"
+  },
+  "resources": [
+    "libraries/rjq"
+  ],
+  "tags": [
+    "jq",
+    "json",
+    "query",
+    "slang",
+    "nativecall"
+  ],
+  "test-depends": [],
+  "version": "0.1.0"
+}

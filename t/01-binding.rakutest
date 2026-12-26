@@ -1,0 +1,83 @@
+use Test;
+use JQ;
+
+my %d = users => [ { name => 'Ann', age => 40 }, { name => 'Bob', age => 20 } ];
+
+is-deeply jq('.users[].name', %d).List, <Ann Bob>, 'multiple outputs';
+is-deeply jq('empty', %d).List, (), 'no outputs';
+is jq('1 + 1').head, 2, 'no input';
+is-deeply jq('.', Any).head, Any, 'null';
+is-deeply jq('[., "a", 1.5, true]', Any).head, [Any, 'a', 1.5, True], 'types';
+is jq('.', "h\c[LATIN SMALL LETTER E WITH ACUTE] \"q\" \0 \x[1F600]").head,
+    "h\c[LATIN SMALL LETTER E WITH ACUTE] \"q\" \0 \x[1F600]", 'awkward strings';
+is jq('.', 10 ** 15).head, 10 ** 15, 'large integer';
+is-deeply jq('.[]', [[], {}]).List, ([], {}), 'empty containers';
+
+subtest 'variables' => {
+    is-deeply jq('.users[] | select(.age > $min) | .name', %d, :min(30)).List, ('Ann',), 'one';
+    is jq('$a + $b', :a(1), :b(2)).head, 3, 'several';
+    is-deeply jq('$x', :x({ :a[1, 2] })).head, { :a[1, 2] }, 'structured';
+    is-deeply jq('$x', :x(Any)).head, Any, 'null';
+    is jq("\$x # comment", :x(1)).head, 1, 'program ending with a comment';
+    is jq('def f: $x + 1; f', :x(1)).head, 2, 'program with a definition';
+    my $f = JQ.new(program => '. * $n', vars => ['n']);
+    is-deeply (1..3).map({ $f(10, n => $_).head }).List, (10, 20, 30), 'rebinding';
+    throws-like { $f(1) }, X::JQ, message => /'missing' .* n/;
+    throws-like { $f(1, :1n, :2z) }, X::JQ, message => /'unknown' .* z/;
+    throws-like { JQ.new(program => '.', vars => ['a-b']) }, X::JQ, message => /'a-b'/;
+}
+
+subtest 'errors' => {
+    throws-like { jq('.a | foo') }, X::JQ::Compile, message => /'foo/0 is not defined'/;
+    throws-like { jq('.a | |') }, X::JQ::Compile;
+    throws-like { jq('$nope') }, X::JQ::Compile, message => /nope/;
+    throws-like { jq('1) | ($x', :x(1)) }, X::JQ::Compile;
+    throws-like { jq('.a', [1]).eager }, X::JQ::Runtime, message => /'Cannot index array'/;
+    throws-like { jq('error({a: 1})').eager }, X::JQ::Runtime, value => { :a(1) };
+    throws-like { jq('"bye" | halt_error(3)').eager }, X::JQ::Halt, exit-code => 3, value => 'bye';
+    is-deeply jq('1, halt, 2').List, (1,), 'halt';
+
+    my $f = JQ.new(program => '1, error("x")');
+    for ^3 { my $r = $f().iterator; $r.pull-one; try $r.pull-one }
+    my $i = $f().iterator;
+    is $i.pull-one, 1, 'usable after an error';
+    throws-like { $i.pull-one }, X::JQ::Runtime;
+    ok $i.pull-one =:= IterationEnd, 'an error ends the results';
+}
+
+subtest 'laziness and reuse' => {
+    is-deeply jq('range(infinite)').head(3).List, (0, 1, 2), 'infinite output';
+    my $f = JQ.new(program => 'range(.)');
+    my @i = (3, 4).map({ $f($_).iterator });
+    is-deeply (@i[0].pull-one, @i[1].pull-one, @i[0].pull-one, @i[1].pull-one), (0, 0, 1, 1),
+        'interleaved runs';
+    is-deeply $f(3).map({ $f($_).elems }).List, (0, 1, 2), 'nested runs';
+    is-deeply (^200).race(:batch(5), :degree(8)).map({ $f($_).sum }).sort.List,
+        (^200).map({ (^$_).sum }).sort.List, 'parallel runs';
+    is-deeply (^64).race(:batch(1), :degree(8)).map({ jq(". + $_", 1).head }).sort.List,
+        (1..64).List, 'parallel compilation';
+}
+
+subtest 'JSON input' => {
+    my $f = JQ.new(program => '.a');
+    is-deeply $f.run-json('{"a":1}').List, (1,), 'Str';
+    is-deeply $f.run-json("\{\"a\":1}\n\{\"a\":2} \{\"a\":3}").List, (1, 2, 3), 'many documents';
+    is-deeply $f.run-json('{"a":"é"}'.encode).List, ('é',), 'Blob';
+    is-deeply $f.run-json('').List, (), 'nothing';
+    is-deeply JQ.new(program => '.').run-json('12').List, (12,), 'number at the end';
+    is JQ.new(program => 'reduce inputs as $x (.; . + $x)').run-json('1 2 3').head, 6, 'inputs';
+    is-deeply JQ.new(program => '. * $n', vars => ['n']).run-json('1 2', :3n).List, (3, 6), 'variables';
+    throws-like { $f.run-json('{"a":1} {oops').eager }, X::JQ::Input;
+}
+
+subtest 'modules' => {
+    my $dir = $*TMPDIR.add("jq-test-$*PID");
+    $dir.mkdir;
+    LEAVE { .unlink for $dir.dir; $dir.rmdir }
+    $dir.add('m.jq').spurt('def twice: . * 2;');
+    is JQ.new(program => 'import "m" as m; m::twice', lib => [$dir]).run(4).head, 8, 'import';
+    my $f = JQ.new(program => 'import "m" as m; $x | m::twice', lib => [$dir], vars => ['x']);
+    is-deeply (1, 2).map({ $f(x => $_).head }).List, (2, 4), 'import with variables';
+}
+
+done-testing;
