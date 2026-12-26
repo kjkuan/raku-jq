@@ -18,6 +18,7 @@
   "resources": [
     "libraries/rjq"
   ],
+  "source-url": "https://github.com/kjkuan/raku-jq.git",
   "tags": [
     "jq",
     "json",

@@ -1,0 +1,42 @@
+name: test
+
+on: [push, pull_request]
+
+jobs:
+  rakudo:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Raku/setup-raku@v1
+      - name: Install libjq
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install jq
+          else
+            sudo apt-get update && sudo apt-get install -y libjq1
+          fi
+      - run: zef install --deps-only --/test .
+      - run: zef build .
+      - run: zef test --verbose .
+      - name: Test with Rakudo's older compiler frontend
+        run: for t in t/*.rakutest; do RAKUDO_RAKUAST=0 raku -I. "$t"; done
+
+  rakupp:
+    runs-on: ubuntu-latest
+    env:
+      RAKUPP_VERSION: 5.13.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Raku++ and libjq
+        run: |
+          deb=rakupp-$RAKUPP_VERSION-linux-x86_64.deb
+          url=https://github.com/ash/rakupp/releases/download/v$RAKUPP_VERSION
+          curl -fsSLO "$url/$deb" -O "$url/$deb.sha256"
+          sha256sum -c "$deb.sha256"
+          sudo apt-get update && sudo apt-get install -y libjq1 "./$deb"
+      - name: Build, test and install
+        run: rakupp install --verbose .

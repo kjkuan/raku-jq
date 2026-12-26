@@ -34,6 +34,9 @@ Evaluates to a callable that takes the input and returns a lazy `Seq` of outputs
 - `.run-json($text)` runs it on JSON text instead of Raku data.
 - A `}` inside a jq `#` comment doesn't end the block.
 
+In the REPL, slangs only last for the line they are loaded on. Use the `jq` sub there, or
+load the slang on the same line: `use Slang::JQ; my $f = jq { .a };`
+
 ## Without the slang (JQ)
 
 ```raku
